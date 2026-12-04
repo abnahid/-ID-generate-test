@@ -398,7 +398,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                       qrContent: formatStudentQrContent(nextName, modalStudent.studentId),
                     });
                   }}
-                  placeholder="ABDUL JABBAR AL NAHID"
+                  placeholder="Your Name"
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
                 />
               </div>
@@ -420,7 +420,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                         qrContent: formatStudentQrContent(modalStudent.studentName, nextId),
                       });
                     }}
-                    placeholder="2241171235"
+                    placeholder="Your ID (e.g. 2251010001)"
                     className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-200 rounded-lg"
                   />
                 </div>

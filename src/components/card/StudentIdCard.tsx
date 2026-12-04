@@ -33,7 +33,7 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
   const scaleFactor = template.fontScaleAdjust || 1;
 
   // Auto-fit font calculation for student name to prevent overflow while keeping fidelity
-  const rawName = student.studentName || 'STUDENT NAME';
+  const rawName = student.studentName || 'YOUR NAME';
   const nameLen = rawName.length;
   let baseNameSize = 16.5;
   if (nameLen > 28) {

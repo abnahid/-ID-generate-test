@@ -367,7 +367,7 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
                         ),
                       });
                     }}
-                    placeholder="e.g. ABDUL JABBAR AL NAHID"
+                    placeholder="Your Name"
                     className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0044B8]/20 focus:border-[#0044B8]"
                   />
                 </div>
@@ -391,7 +391,7 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
                           ),
                         });
                       }}
-                      placeholder="2241171235"
+                      placeholder="Your ID (e.g. 2251010001)"
                       className="w-full px-3 py-2 text-sm font-mono-tabular text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0044B8]/20 focus:border-[#0044B8]"
                     />
                   </div>
@@ -486,7 +486,7 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
                     type="text"
                     value={activeStudent.phoneNumber}
                     onChange={(e) => updateField('phoneNumber', e.target.value)}
-                    placeholder="+880 1711 245890"
+                    placeholder="+880 1XXX XXXXXX"
                     className="w-full px-3 py-2 text-sm font-mono-tabular text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0044B8]/20 focus:border-[#0044B8]"
                   />
                 </div>
@@ -783,7 +783,7 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
                     rows={2}
                     value={activeStudent.qrContent}
                     onChange={(e) => updateField('qrContent', e.target.value)}
-                    placeholder="Name: ABDUL JABBAR AL NAHID ID: 2241171235"
+                    placeholder="Name: Your Name ID: 2251010001"
                     className="w-full px-3 py-2 text-xs font-mono-tabular text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0044B8]/20 focus:border-[#0044B8]"
                   />
                   <p className="text-[11px] text-slate-500 mt-1.5">

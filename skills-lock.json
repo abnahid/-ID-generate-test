@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "netlify-database": {
+      "commit": "eb34416da28efb8db79ea52406710da808765116",
+      "computedHash": "7424c1f9e88c591013cc157d28042e62e24b848161b83201a44f2f3ef334d224",
+      "skillPath": "skills/netlify-database/SKILL.md",
+      "source": "netlify/context-and-tools",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
