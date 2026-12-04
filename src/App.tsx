@@ -9,6 +9,7 @@ import {
   Plus,
   CheckCircle2,
   AlertCircle,
+  LogOut,
 } from 'lucide-react';
 import type { DashboardStats, StudentRecord, TemplateConfig } from './types/student';
 import { DEFAULT_TEMPLATE_CONFIG } from './types/student';
@@ -17,6 +18,7 @@ import { DashboardOverview } from './components/dashboard/DashboardOverview';
 import { IdCardStudio } from './components/studio/IdCardStudio';
 import { StudentDirectory } from './components/students/StudentDirectory';
 import { BulkImportView } from './components/bulk/BulkImportView';
+import { AdminAuthPanel, type ClientAuthStatus } from './components/auth/AdminAuthPanel';
 
 type AppView = 'dashboard' | 'studio' | 'students' | 'bulk';
 
@@ -51,6 +53,10 @@ export default function App() {
   const [view, setView] = useState<AppView>('studio');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<ClientAuthStatus | null>(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [template, setTemplate] = useState<TemplateConfig>(DEFAULT_TEMPLATE_CONFIG);
   const [stats, setStats] = useState<DashboardStats>({
@@ -73,12 +79,72 @@ export default function App() {
     }, 3600);
   }, []);
 
+  const checkAuthStatus = useCallback(async (tokenOverride?: string | null) => {
+    setIsCheckingAuth(true);
+    const activeToken = tokenOverride !== undefined ? tokenOverride : authToken;
+    try {
+      const res = await fetch('/api/auth/status', {
+        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : undefined,
+      });
+      if (res.ok) {
+        const statusJson = (await res.json()) as ClientAuthStatus;
+        setAuthStatus(statusJson);
+        if (!statusJson.authenticated && activeToken) {
+          setAuthToken(null);
+        }
+      } else {
+        setAuthStatus({
+          databaseConfigured: false,
+          schemaReady: false,
+          requiresSetup: false,
+          envPasscodeConfigured: false,
+          authenticated: false,
+          admin: null,
+          error: 'Could not reach API server.',
+        });
+      }
+    } catch {
+      setAuthStatus({
+        databaseConfigured: false,
+        schemaReady: false,
+        requiresSetup: false,
+        envPasscodeConfigured: false,
+        authenticated: false,
+        admin: null,
+        error: 'Unable to reach backend API.',
+      });
+    } finally {
+      setIsCheckingAuth(false);
+    }
+  }, [authToken]);
+
+  const authFetch = useCallback(
+    async (input: string, init: RequestInit = {}): Promise<Response> => {
+      const headers = new Headers(init.headers);
+      if (authToken) {
+        headers.set('Authorization', `Bearer ${authToken}`);
+      }
+      const res = await fetch(input, { ...init, headers });
+      if (res.status === 401) {
+        setAuthToken(null);
+        setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, admin: null } : prev));
+      }
+      return res;
+    },
+    [authToken]
+  );
+
   const fetchAllData = useCallback(async () => {
+    if (!authToken || !authStatus?.authenticated) {
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const [studentsRes, statsRes, tplRes] = await Promise.all([
-        fetch('/api/students'),
-        fetch('/api/stats'),
-        fetch('/api/template'),
+        authFetch('/api/students'),
+        authFetch('/api/stats'),
+        authFetch('/api/template'),
       ]);
 
       if (studentsRes.ok && statsRes.ok && tplRes.ok) {
@@ -104,11 +170,53 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, [notify]);
+  }, [authFetch, authStatus?.authenticated, authToken, notify]);
 
   useEffect(() => {
-    fetchAllData();
-  }, [fetchAllData]);
+    checkAuthStatus();
+  }, [checkAuthStatus]);
+
+  useEffect(() => {
+    if (authToken && authStatus?.authenticated) {
+      setIsLoading(true);
+      fetchAllData();
+    }
+  }, [authToken, authStatus?.authenticated, fetchAllData]);
+
+  const handleAuthenticated = (
+    token: string,
+    admin: NonNullable<ClientAuthStatus['admin']>
+  ) => {
+    setAuthToken(token);
+    setAuthStatus((prev) =>
+      prev
+        ? { ...prev, authenticated: true, requiresSetup: false, admin }
+        : {
+            databaseConfigured: true,
+            schemaReady: true,
+            requiresSetup: false,
+            envPasscodeConfigured: false,
+            authenticated: true,
+            admin,
+          }
+    );
+  };
+
+  const handleSignOut = async () => {
+    try {
+      if (authToken) {
+        await authFetch('/api/auth/logout', { method: 'POST' });
+      }
+    } catch {
+      // Ignore logout network errors
+    } finally {
+      setAuthToken(null);
+      setStudents([]);
+      setActiveStudent(createBlankDraft());
+      setIsNewDraft(false);
+      await checkAuthStatus(null);
+    }
+  };
 
   const handleSaveStudent = async (
     student: StudentRecord,
@@ -117,7 +225,7 @@ export default function App() {
     try {
       const url = isNew ? '/api/students' : `/api/students/${student.id}`;
       const method = isNew ? 'POST' : 'PUT';
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(student),
@@ -143,7 +251,7 @@ export default function App() {
 
   const handleDeleteStudent = async (id: string) => {
     try {
-      const res = await fetch(`/api/students/${id}`, { method: 'DELETE' });
+      const res = await authFetch(`/api/students/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         notify('error', 'Could not delete student.');
         return;
@@ -163,7 +271,7 @@ export default function App() {
     batch: Array<Partial<StudentRecord>>
   ): Promise<StudentRecord[]> => {
     try {
-      const res = await fetch('/api/students/bulk', {
+      const res = await authFetch('/api/students/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ students: batch }),
@@ -185,7 +293,7 @@ export default function App() {
   const handleSaveTemplate = async (nextTemplate: TemplateConfig) => {
     setTemplate(nextTemplate);
     try {
-      const res = await fetch('/api/template', {
+      const res = await authFetch('/api/template', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextTemplate),
@@ -202,7 +310,7 @@ export default function App() {
 
   const handleRecordGenerated = async (studentId: string) => {
     try {
-      await fetch(`/api/students/${studentId}/generated`, {
+      await authFetch(`/api/students/${studentId}/generated`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ count: 1 }),
@@ -215,7 +323,7 @@ export default function App() {
 
   const handleRecordBulkGenerated = async (count: number) => {
     try {
-      await fetch('/api/stats/bulk-generated', {
+      await authFetch('/api/stats/bulk-generated', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ count }),
@@ -269,6 +377,25 @@ export default function App() {
     students: 'Registry / Student Directory',
     bulk: 'Batch / Bulk Import & Export',
   };
+
+  if (!authStatus) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs text-slate-500">
+        Connecting to registry...
+      </div>
+    );
+  }
+
+  if (!authStatus.authenticated || !authToken) {
+    return (
+      <AdminAuthPanel
+        authStatus={authStatus}
+        isChecking={isCheckingAuth}
+        onRetryCheck={() => checkAuthStatus()}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -327,13 +454,31 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500">
-          <p className="font-medium text-slate-700 truncate">
-            {template.institutionNameLine1} {template.institutionNameLine2}
-          </p>
-          <p className="mt-0.5 font-mono-tabular text-[11px]">
-            {template.cardWidthMm} × {template.cardHeightMm} mm · {stats.totalStudents} students
-          </p>
+        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-2.5">
+          <div>
+            <p className="font-medium text-slate-700 truncate">
+              {template.institutionNameLine1} {template.institutionNameLine2}
+            </p>
+            <p className="mt-0.5 font-mono-tabular text-[11px]">
+              {template.cardWidthMm} × {template.cardHeightMm} mm · {stats.totalStudents} students
+            </p>
+          </div>
+          {authStatus.admin && (
+            <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-medium text-slate-700 truncate">{authStatus.admin.name}</p>
+                <p className="text-[11px] text-slate-400 truncate">{authStatus.admin.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
