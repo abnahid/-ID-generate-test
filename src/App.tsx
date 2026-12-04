@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   CreditCard,
@@ -54,8 +54,11 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  const authEpochRef = useRef(0);
   const [authStatus, setAuthStatus] = useState<ClientAuthStatus | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [template, setTemplate] = useState<TemplateConfig>(DEFAULT_TEMPLATE_CONFIG);
@@ -80,16 +83,22 @@ export default function App() {
   }, []);
 
   const checkAuthStatus = useCallback(async (tokenOverride?: string | null) => {
+    const requestEpoch = authEpochRef.current;
     setIsCheckingAuth(true);
-    const activeToken = tokenOverride !== undefined ? tokenOverride : authToken;
+    const activeToken =
+      tokenOverride !== undefined ? tokenOverride : authTokenRef.current;
     try {
       const res = await fetch('/api/auth/status', {
         headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : undefined,
       });
+      if (requestEpoch !== authEpochRef.current) {
+        return;
+      }
       if (res.ok) {
         const statusJson = (await res.json()) as ClientAuthStatus;
         setAuthStatus(statusJson);
         if (!statusJson.authenticated && activeToken) {
+          authTokenRef.current = null;
           setAuthToken(null);
         }
       } else {
@@ -104,6 +113,9 @@ export default function App() {
         });
       }
     } catch {
+      if (requestEpoch !== authEpochRef.current) {
+        return;
+      }
       setAuthStatus({
         databaseConfigured: false,
         schemaReady: false,
@@ -114,28 +126,34 @@ export default function App() {
         error: 'Unable to reach backend API.',
       });
     } finally {
-      setIsCheckingAuth(false);
+      if (requestEpoch === authEpochRef.current) {
+        setIsCheckingAuth(false);
+      }
     }
-  }, [authToken]);
+  }, []);
 
-  const authFetch = useCallback(
-    async (input: string, init: RequestInit = {}): Promise<Response> => {
-      const headers = new Headers(init.headers);
-      if (authToken) {
-        headers.set('Authorization', `Bearer ${authToken}`);
-      }
-      const res = await fetch(input, { ...init, headers });
-      if (res.status === 401) {
-        setAuthToken(null);
-        setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, admin: null } : prev));
-      }
-      return res;
-    },
-    [authToken]
-  );
+  const authFetch = useCallback(async (input: string, init: RequestInit = {}): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    const activeToken = authTokenRef.current;
+    if (activeToken) {
+      headers.set('Authorization', `Bearer ${activeToken}`);
+    }
+    const res = await fetch(input, { ...init, headers });
+    if (res.status === 401 && activeToken) {
+      const errBody = await res.clone().json().catch(() => ({}));
+      authEpochRef.current += 1;
+      authTokenRef.current = null;
+      setAuthToken(null);
+      setSessionNotice(
+        errBody?.error || 'Your admin session could not be verified. Please sign in again.'
+      );
+      setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, admin: null } : prev));
+    }
+    return res;
+  }, []);
 
   const fetchAllData = useCallback(async () => {
-    if (!authToken || !authStatus?.authenticated) {
+    if (!authTokenRef.current) {
       setIsLoading(false);
       return;
     }
@@ -170,16 +188,16 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, [authFetch, authStatus?.authenticated, authToken, notify]);
+  }, [authFetch, notify]);
 
   useEffect(() => {
-    checkAuthStatus();
+    void checkAuthStatus(null);
   }, [checkAuthStatus]);
 
   useEffect(() => {
     if (authToken && authStatus?.authenticated) {
       setIsLoading(true);
-      fetchAllData();
+      void fetchAllData();
     }
   }, [authToken, authStatus?.authenticated, fetchAllData]);
 
@@ -187,6 +205,9 @@ export default function App() {
     token: string,
     admin: NonNullable<ClientAuthStatus['admin']>
   ) => {
+    authEpochRef.current += 1;
+    authTokenRef.current = token;
+    setSessionNotice(null);
     setAuthToken(token);
     setAuthStatus((prev) =>
       prev
@@ -204,12 +225,15 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
-      if (authToken) {
+      if (authTokenRef.current) {
         await authFetch('/api/auth/logout', { method: 'POST' });
       }
     } catch {
       // Ignore logout network errors
     } finally {
+      authEpochRef.current += 1;
+      authTokenRef.current = null;
+      setSessionNotice(null);
       setAuthToken(null);
       setStudents([]);
       setActiveStudent(createBlankDraft());
@@ -391,6 +415,7 @@ export default function App() {
       <AdminAuthPanel
         authStatus={authStatus}
         isChecking={isCheckingAuth}
+        sessionNotice={sessionNotice}
         onRetryCheck={() => checkAuthStatus()}
         onAuthenticated={handleAuthenticated}
       />

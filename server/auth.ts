@@ -3,7 +3,23 @@ import crypto from 'crypto';
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  return process.env.AUTH_SESSION_SECRET?.trim() || EPHEMERAL_FALLBACK_SECRET;
+  const explicitSecret = process.env.AUTH_SESSION_SECRET?.trim();
+  if (explicitSecret) {
+    return explicitSecret;
+  }
+  const serverSecret = (
+    process.env.NETLIFY_DB_URL ||
+    process.env.DATABASE_URL ||
+    process.env.ADMIN_PASSCODE ||
+    ''
+  ).trim();
+  if (serverSecret) {
+    return crypto
+      .createHmac('sha256', serverSecret)
+      .update('uttara-id-studio-session-key-v1')
+      .digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 
 export interface AdminSessionPayload {

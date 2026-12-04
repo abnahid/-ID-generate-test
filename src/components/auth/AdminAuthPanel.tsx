@@ -19,6 +19,7 @@ export interface ClientAuthStatus {
 interface AdminAuthPanelProps {
   authStatus: ClientAuthStatus;
   isChecking: boolean;
+  sessionNotice?: string | null;
   onRetryCheck: () => void;
   onAuthenticated: (token: string, admin: NonNullable<ClientAuthStatus['admin']>) => void;
 }
@@ -26,6 +27,7 @@ interface AdminAuthPanelProps {
 export const AdminAuthPanel: React.FC<AdminAuthPanelProps> = ({
   authStatus,
   isChecking,
+  sessionNotice,
   onRetryCheck,
   onAuthenticated,
 }) => {
@@ -60,6 +62,10 @@ export const AdminAuthPanel: React.FC<AdminAuthPanelProps> = ({
         setErrorMsg(data.error || 'Could not create admin account.');
         return;
       }
+      if (!data.token || !data.admin) {
+        setErrorMsg('Unexpected response from authentication server.');
+        return;
+      }
       onAuthenticated(data.token, data.admin);
     } catch {
       setErrorMsg('Network error while creating admin account.');
@@ -86,6 +92,10 @@ export const AdminAuthPanel: React.FC<AdminAuthPanelProps> = ({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || 'Invalid credentials.');
+        return;
+      }
+      if (!data.token || !data.admin) {
+        setErrorMsg('Unexpected response from authentication server.');
         return;
       }
       onAuthenticated(data.token, data.admin);
@@ -237,10 +247,10 @@ export const AdminAuthPanel: React.FC<AdminAuthPanelProps> = ({
           </form>
         ) : (
           <form onSubmit={handleLoginSubmit} className="space-y-4">
-            {errorMsg && (
+            {(errorMsg || sessionNotice) && (
               <div className="flex items-start gap-2 rounded-lg bg-red-50 border border-red-200 px-3 py-2.5 text-xs text-red-700">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+                <span>{errorMsg || sessionNotice}</span>
               </div>
             )}
 
