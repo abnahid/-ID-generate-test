@@ -1,0 +1,8 @@
+{
+  "name": "Uttara ID Studio",
+  "description": "Dynamic student ID card generator and registry workspace for institutional badge production, live preview, QR verification, and print-ready PDF/PNG export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
