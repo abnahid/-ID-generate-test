@@ -31,16 +31,110 @@ async function waitForFontsAndImages(node: HTMLElement): Promise<void> {
   );
 }
 
+interface PhotoRestoreEntry {
+  img: HTMLImageElement;
+  originalSrc: string;
+  originalCssText: string;
+}
+
+async function prepareBakedStudentPhotos(
+  node: HTMLElement,
+  pixelRatio: number
+): Promise<() => void> {
+  const photos = Array.from(
+    node.querySelectorAll<HTMLImageElement>('img[data-student-photo="true"]')
+  );
+  const restores: PhotoRestoreEntry[] = [];
+
+  for (const img of photos) {
+    if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+      continue;
+    }
+    const parent = img.parentElement;
+    const frameW = parent?.clientWidth || img.clientWidth || 170;
+    const frameH = parent?.clientHeight || img.clientHeight || 170;
+    const cw = Math.max(1, Math.round((frameW + 4) * pixelRatio));
+    const ch = Math.max(1, Math.round((frameH + 4) * pixelRatio));
+
+    const scaleAttr = parseFloat(img.dataset.cropScale || '1');
+    const offsetXAttr = parseFloat(img.dataset.cropOffsetX || '0');
+    const offsetYAttr = parseFloat(img.dataset.cropOffsetY || '0');
+    const effectiveScale = Number.isFinite(scaleAttr) ? Math.max(1, scaleAttr) : 1;
+    const offsetX = Number.isFinite(offsetXAttr) ? offsetXAttr : 0;
+    const offsetY = Number.isFinite(offsetYAttr) ? offsetYAttr : 0;
+
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+
+      const nw = img.naturalWidth;
+      const nh = img.naturalHeight;
+      const coverScale = Math.max(cw / nw, ch / nh);
+      const drawW = nw * coverScale * effectiveScale;
+      const drawH = nh * coverScale * effectiveScale;
+      let dx = (cw - drawW) / 2 + (offsetX / 100) * cw;
+      let dy = (ch - drawH) / 2 + (offsetY / 100) * ch;
+
+      // Clamp so the baked raster always fills 100% of the photo frame with zero gap
+      dx = Math.min(0, Math.max(cw - drawW, dx));
+      dy = Math.min(0, Math.max(ch - drawH, dy));
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+
+      const bakedUrl = canvas.toDataURL('image/png');
+      restores.push({
+        img,
+        originalSrc: img.getAttribute('src') || img.src,
+        originalCssText: img.style.cssText,
+      });
+
+      img.src = bakedUrl;
+      img.style.position = 'absolute';
+      img.style.top = '-2px';
+      img.style.left = '-2px';
+      img.style.width = 'calc(100% + 4px)';
+      img.style.height = 'calc(100% + 4px)';
+      img.style.maxWidth = 'none';
+      img.style.display = 'block';
+      img.style.objectFit = 'fill';
+      img.style.transform = 'none';
+    } catch {
+      // Fall back to CSS rendering if cross-origin canvas export is restricted
+    }
+  }
+
+  if (restores.length > 0) {
+    await waitForFontsAndImages(node);
+  }
+
+  return () => {
+    for (const entry of restores) {
+      entry.img.setAttribute('src', entry.originalSrc);
+      entry.img.style.cssText = entry.originalCssText;
+    }
+  };
+}
+
 export async function captureCardPng(
   node: HTMLElement,
   pixelRatio = 5
 ): Promise<string> {
   await waitForFontsAndImages(node);
-  return toPng(node, {
-    pixelRatio,
-    cacheBust: true,
-    backgroundColor: '#FFFFFF',
-  });
+  const restorePhotos = await prepareBakedStudentPhotos(node, pixelRatio);
+  try {
+    return await toPng(node, {
+      pixelRatio,
+      cacheBust: true,
+      backgroundColor: '#FFFFFF',
+    });
+  } finally {
+    restorePhotos();
+  }
 }
 
 export function triggerDownload(dataUrlOrBlob: string | Blob, filename: string): void {

@@ -179,67 +179,98 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
         </div>
 
         {/* Centered Circular Student Photo */}
-        <div
-          style={{
-            position: 'absolute',
-            top: `${photoTop}px`,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: `${photoDiameter}px`,
-            height: `${photoDiameter}px`,
-            borderRadius: '9999px',
-            border: `${photoBorder}px solid #004EC4`,
-            backgroundColor: '#FFFFFF',
-            overflow: 'hidden',
-            boxShadow: '0 8px 20px -2px rgba(0, 44, 128, 0.28)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {student.photoUrl ? (
-            <img
-              src={student.photoUrl}
-              alt={student.studentName}
-              referrerPolicy="no-referrer"
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                transform: `translate(${crop.offsetX}%, ${crop.offsetY}%) scale(${crop.scale})`,
-                transformOrigin: 'center center',
-              }}
-            />
-          ) : (
+        {(() => {
+          const offsetX = crop.offsetX || 0;
+          const offsetY = crop.offsetY || 0;
+          const maxOffsetPct = Math.max(Math.abs(offsetX), Math.abs(offsetY));
+          const minCoverScale = 1 + (maxOffsetPct * 2.08) / 100;
+          const effectiveScale = Math.max(crop.scale || 1, minCoverScale);
+
+          return (
             <div
+              className="id-card-photo-frame"
               style={{
-                width: '100%',
-                height: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: '#F1F5F9',
-                color: '#64748B',
+                position: 'absolute',
+                top: `${photoTop}px`,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                width: `${photoDiameter}px`,
+                height: `${photoDiameter}px`,
+                borderRadius: '9999px',
+                backgroundColor: student.photoUrl ? '#004EC4' : '#F1F5F9',
+                overflow: 'hidden',
+                boxShadow: '0 8px 20px -2px rgba(0, 44, 128, 0.28)',
+                boxSizing: 'border-box',
               }}
             >
-              <svg
-                width="68"
-                height="68"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.4"
-              >
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-              <span style={{ fontSize: '10px', fontWeight: 600, marginTop: '4px' }}>
-                Upload Photo
-              </span>
+              {student.photoUrl ? (
+                <img
+                  src={student.photoUrl}
+                  alt={student.studentName}
+                  referrerPolicy="no-referrer"
+                  data-student-photo="true"
+                  data-crop-scale={String(effectiveScale)}
+                  data-crop-offset-x={String(offsetX)}
+                  data-crop-offset-y={String(offsetY)}
+                  style={{
+                    position: 'absolute',
+                    top: '-2px',
+                    left: '-2px',
+                    width: 'calc(100% + 4px)',
+                    height: 'calc(100% + 4px)',
+                    maxWidth: 'none',
+                    display: 'block',
+                    objectFit: 'cover',
+                    objectPosition: 'center center',
+                    transform: `translate(${offsetX}%, ${offsetY}%) scale(${effectiveScale})`,
+                    transformOrigin: 'center center',
+                  }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#F1F5F9',
+                    color: '#64748B',
+                  }}
+                >
+                  <svg
+                    width="68"
+                    height="68"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                  >
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                  <span style={{ fontSize: '10px', fontWeight: 600, marginTop: '4px' }}>
+                    Upload Photo
+                  </span>
+                </div>
+              )}
+
+              {/* Dedicated Border Ring Overlay so photo bleeds cleanly underneath */}
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '9999px',
+                  border: `${photoBorder}px solid #004EC4`,
+                  boxSizing: 'border-box',
+                  pointerEvents: 'none',
+                  zIndex: 2,
+                }}
+              />
             </div>
-          )}
-        </div>
+          );
+        })()}
 
         {/* Dynamic Student Details Block */}
         <div
