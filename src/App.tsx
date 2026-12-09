@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   LogOut,
+  FileText,
 } from 'lucide-react';
 import type { DashboardStats, StudentRecord, TemplateConfig } from './types/student';
 import { DEFAULT_TEMPLATE_CONFIG } from './types/student';
@@ -19,8 +20,9 @@ import { IdCardStudio } from './components/studio/IdCardStudio';
 import { StudentDirectory } from './components/students/StudentDirectory';
 import { BulkImportView } from './components/bulk/BulkImportView';
 import { AdminAuthPanel, type ClientAuthStatus } from './components/auth/AdminAuthPanel';
+import { VisaUndertakingView } from './components/visa/VisaUndertakingView';
 
-type AppView = 'dashboard' | 'studio' | 'students' | 'bulk';
+type AppView = 'dashboard' | 'studio' | 'students' | 'bulk' | 'visa';
 
 interface ToastMessage {
   id: number;
@@ -393,6 +395,11 @@ export default function App() {
       label: 'Bulk Generation',
       icon: <FileSpreadsheet className="w-4 h-4" />,
     },
+    {
+      id: 'visa',
+      label: 'Visa Undertaking',
+      icon: <FileText className="w-4 h-4" />,
+    },
   ];
 
   const breadcrumbTitle: Record<AppView, string> = {
@@ -400,6 +407,7 @@ export default function App() {
     studio: 'ID Card Studio / Live Editor',
     students: 'Registry / Student Directory',
     bulk: 'Batch / Bulk Import & Export',
+    visa: 'Documents / Visa Undertaking Form',
   };
 
   if (!authStatus) {
@@ -588,6 +596,10 @@ export default function App() {
               onRecordBulkGenerated={handleRecordBulkGenerated}
               onNotify={notify}
             />
+          )}
+
+          {view === 'visa' && (
+            <VisaUndertakingView students={students} onNotify={notify} />
           )}
         </main>
       </div>
