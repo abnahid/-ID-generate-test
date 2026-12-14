@@ -15,6 +15,9 @@ import {
   LayoutTemplate,
   Check,
   Image as ImageIcon,
+  Lock,
+  Unlock,
+  Maximize2,
 } from 'lucide-react';
 import type { StudentRecord, TemplateConfig } from '../../types/student';
 import { DEFAULT_TEMPLATE_CONFIG } from '../../types/student';
@@ -44,6 +47,13 @@ interface IdCardStudioProps {
 type EditorTab = 'info' | 'photo_qr' | 'template';
 type PreviewMode = 'a4' | 'both' | 'front' | 'back';
 
+const ASPECT_PRESETS = [
+  { id: 'cr80', label: 'CR80 Standard', ratioLabel: '1 : 1.586', w: 53.98, h: 85.6 },
+  { id: 'reference', label: 'Reference Card', ratioLabel: '1 : 1.541', w: 54, h: 83.2 },
+  { id: '2_3', label: '2:3 Portrait', ratioLabel: '1 : 1.500', w: 60, h: 90 },
+  { id: '3_4', label: '3:4 Portrait', ratioLabel: '1 : 1.333', w: 66, h: 88 },
+] as const;
+
 export const IdCardStudio: React.FC<IdCardStudioProps> = ({
   students,
   activeStudent,
@@ -63,6 +73,8 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState<'pdf' | 'front_png' | 'back_png' | null>(null);
   const [templateDraft, setTemplateDraft] = useState<TemplateConfig>(template);
+  const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(true);
+  const [pngScaleMultiplier, setPngScaleMultiplier] = useState<number>(5);
   const [qrNonce, setQrNonce] = useState(0);
 
   React.useEffect(() => {
@@ -73,10 +85,42 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
   const backExportRef = useRef<HTMLDivElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
+  const stageContainerRef = useRef<HTMLDivElement>(null);
 
   const handleModeSwitch = (mode: PreviewMode) => {
     setPreviewMode(mode);
     setZoom(mode === 'a4' ? 0.85 : 0.92);
+  };
+
+  const clampZoom = (val: number) => Math.min(2.5, Math.max(0.25, Number(val.toFixed(2))));
+
+  const handleFitViewportZoom = () => {
+    const container = stageContainerRef.current;
+    if (!container) {
+      setZoom(previewMode === 'a4' ? 0.85 : 0.9);
+      return;
+    }
+    const availW = Math.max(240, container.clientWidth - 64);
+    const availH = Math.max(240, container.clientHeight - 72);
+    const ratio =
+      templateDraft.cardWidthMm > 0 && templateDraft.cardHeightMm > 0
+        ? templateDraft.cardHeightMm / templateDraft.cardWidthMm
+        : 85.6 / 54;
+    const baseCardH = Math.round(340 * ratio);
+
+    if (previewMode === 'a4') {
+      const ori = templateDraft.a4Orientation || 'portrait';
+      const { widthMm, heightMm } = getA4DimensionsMm(ori);
+      const pxPerMm = ori === 'portrait' ? 2.1 : 2.6;
+      const fit = Math.min(availW / (widthMm * pxPerMm), availH / (heightMm * pxPerMm));
+      setZoom(clampZoom(fit));
+    } else if (previewMode === 'both') {
+      const fit = Math.min(availW / (340 * 2 + 32), availH / baseCardH);
+      setZoom(clampZoom(fit));
+    } else {
+      const fit = Math.min(availW / 340, availH / baseCardH);
+      setZoom(clampZoom(fit));
+    }
   };
 
   const updateField = <K extends keyof StudentRecord>(key: K, value: StudentRecord[K]) => {
@@ -144,7 +188,8 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
         frontExportRef.current,
         backExportRef.current,
         activeStudent.studentId || activeStudent.studentName,
-        templateDraft
+        templateDraft,
+        pngScaleMultiplier
       );
       if (!isNewDraft) {
         await onRecordGenerated(activeStudent.id);
@@ -168,14 +213,15 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
       await downloadSidePng(
         target,
         activeStudent.studentId || activeStudent.studentName,
-        side
+        side,
+        pngScaleMultiplier
       );
       if (!isNewDraft) {
         await onRecordGenerated(activeStudent.id);
       }
       onNotify(
         'success',
-        `${side === 'front' ? 'Front' : 'Back'} Side PNG exported at high resolution.`
+        `${side === 'front' ? 'Front' : 'Back'} Side PNG exported at ${340 * pngScaleMultiplier} px width.`
       );
     } catch (err) {
       console.error(err);
@@ -203,11 +249,89 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
   const crop = activeStudent.photoCrop || { scale: 1, offsetX: 0, offsetY: 0 };
   const cardW = templateDraft.cardWidthMm > 0 ? templateDraft.cardWidthMm : 53.98;
   const cardH = templateDraft.cardHeightMm > 0 ? templateDraft.cardHeightMm : 85.6;
+  const currentAspectRatio = cardW > 0 ? cardH / cardW : 85.6 / 53.98;
   const gapMm = templateDraft.a4CardGapMm >= 0 ? templateDraft.a4CardGapMm : 12;
   const a4Orientation = templateDraft.a4Orientation || 'portrait';
   const a4Arrangement = templateDraft.a4Arrangement || 'side-by-side';
   const { widthMm: a4PageW, heightMm: a4PageH } = getA4DimensionsMm(a4Orientation);
   const printScale = (cardW * 3.7795275591) / 340;
+  const printCornerRadiusMm = Number((3.18 * (cardW / 53.98)).toFixed(2));
+  const cardPrintScalePct = Math.round((cardW / 53.98) * 100);
+  const pngExportWidthPx = Math.round(340 * pngScaleMultiplier);
+  const pngExportHeightPx = Math.round(340 * currentAspectRatio * pngScaleMultiplier);
+  const hasUnsavedSizeChange =
+    Math.abs(cardW - template.cardWidthMm) > 0.01 ||
+    Math.abs(cardH - template.cardHeightMm) > 0.01;
+
+  const updateCardWidthMm = (nextW: number) => {
+    const safeW = Math.min(180, Math.max(30, nextW));
+    const roundedW = Number(safeW.toFixed(2));
+    if (lockAspectRatio) {
+      const nextH = Number((roundedW * currentAspectRatio).toFixed(2));
+      setTemplateDraft({
+        ...templateDraft,
+        cardWidthMm: roundedW,
+        cardHeightMm: nextH,
+      });
+    } else {
+      setTemplateDraft({
+        ...templateDraft,
+        cardWidthMm: roundedW,
+      });
+    }
+  };
+
+  const updateCardHeightMm = (nextH: number) => {
+    const safeH = Math.min(260, Math.max(40, nextH));
+    const roundedH = Number(safeH.toFixed(2));
+    if (lockAspectRatio && currentAspectRatio > 0) {
+      const nextW = Number((roundedH / currentAspectRatio).toFixed(2));
+      setTemplateDraft({
+        ...templateDraft,
+        cardWidthMm: nextW,
+        cardHeightMm: roundedH,
+      });
+    } else {
+      setTemplateDraft({
+        ...templateDraft,
+        cardHeightMm: roundedH,
+      });
+    }
+  };
+
+  const applyCardScalePct = (pct: number) => {
+    const factor = Math.min(2.6, Math.max(0.6, pct / 100));
+    const nextW = Number((53.98 * factor).toFixed(2));
+    const nextH = Number((nextW * currentAspectRatio).toFixed(2));
+    setTemplateDraft({
+      ...templateDraft,
+      cardWidthMm: nextW,
+      cardHeightMm: nextH,
+    });
+  };
+
+  const fitMaxCardSizeOnA4 = () => {
+    const safeMargin = 10;
+    const usableW = a4PageW - safeMargin * 2;
+    const usableH = a4PageH - safeMargin * 2;
+    let maxW: number;
+    let maxH: number;
+    if (a4Arrangement === 'stacked') {
+      maxW = usableW;
+      maxH = (usableH - gapMm) / 2;
+    } else {
+      maxW = (usableW - gapMm) / 2;
+      maxH = usableH;
+    }
+    const fittedW = Math.min(maxW, maxH / currentAspectRatio);
+    const nextW = Number(Math.max(35, fittedW).toFixed(2));
+    const nextH = Number((nextW * currentAspectRatio).toFixed(2));
+    setTemplateDraft({
+      ...templateDraft,
+      cardWidthMm: nextW,
+      cardHeightMm: nextH,
+    });
+  };
 
   return (
     <div className="flex flex-col lg:flex-row h-[calc(100vh-64px)] min-h-[680px] overflow-hidden">
@@ -881,88 +1005,149 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
                 </div>
               </div>
 
-              {/* Physical Dimensions & A4 Sheet Layout */}
-              <div className="space-y-3 pb-4 border-b border-slate-200">
-                <h3 className="text-xs font-semibold text-slate-900">
-                  Physical CR80 Dimensions & Spacing
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
+              {/* Card Scale, Aspect Ratio & Physical/Image Dimensions */}
+              <div className="space-y-3.5 pb-4 border-b border-slate-200">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    Card Size, Aspect Ratio &amp; Print Scale
+                  </h3>
                   <button
                     type="button"
-                    onClick={() =>
-                      setTemplateDraft({
-                        ...templateDraft,
-                        cardWidthMm: 53.98,
-                        cardHeightMm: 85.6,
-                      })
-                    }
-                    className={`px-3 py-2 text-xs font-medium rounded-lg border text-left cursor-pointer ${
-                      Math.abs(templateDraft.cardWidthMm - 53.98) < 0.05 &&
-                      Math.abs(templateDraft.cardHeightMm - 85.6) < 0.05
-                        ? 'border-[#0044B8] bg-[#0044B8]/5 text-[#0044B8]'
-                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    onClick={() => setLockAspectRatio((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border cursor-pointer ${
+                      lockAspectRatio
+                        ? 'border-[#0044B8]/30 bg-[#0044B8]/5 text-[#0044B8]'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    CR80 Standard
-                    <span className="block text-[11px] font-mono-tabular text-slate-500 mt-0.5">
-                      53.98 × 85.60 mm
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTemplateDraft({
-                        ...templateDraft,
-                        cardWidthMm: 54,
-                        cardHeightMm: 83.2,
-                      })
-                    }
-                    className={`px-3 py-2 text-xs font-medium rounded-lg border text-left cursor-pointer ${
-                      templateDraft.cardWidthMm === 54 &&
-                      templateDraft.cardHeightMm === 83.2
-                        ? 'border-[#0044B8] bg-[#0044B8]/5 text-[#0044B8]'
-                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    Reference Aspect
-                    <span className="block text-[11px] font-mono-tabular text-slate-500 mt-0.5">
-                      54.00 × 83.20 mm
-                    </span>
+                    {lockAspectRatio ? (
+                      <>
+                        <Lock className="w-3 h-3" />
+                        Ratio Locked
+                      </>
+                    ) : (
+                      <>
+                        <Unlock className="w-3 h-3" />
+                        Free Ratio
+                      </>
+                    )}
                   </button>
                 </div>
 
+                {/* Aspect Ratio Presets */}
+                <div className="grid grid-cols-2 gap-2">
+                  {ASPECT_PRESETS.map((preset) => {
+                    const presetRatio = preset.h / preset.w;
+                    const isSelected = Math.abs(currentAspectRatio - presetRatio) < 0.01;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setLockAspectRatio(true);
+                          setTemplateDraft({
+                            ...templateDraft,
+                            cardWidthMm: preset.w,
+                            cardHeightMm: preset.h,
+                          });
+                        }}
+                        className={`px-2.5 py-2 text-xs font-medium rounded-lg border text-left cursor-pointer ${
+                          isSelected
+                            ? 'border-[#0044B8] bg-[#0044B8]/5 text-[#0044B8]'
+                            : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {preset.label}
+                        <span className="block text-[11px] font-mono-tabular text-slate-500 mt-0.5">
+                          {preset.ratioLabel} · {preset.w}×{preset.h} mm
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Print / PDF Scale Slider */}
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-800">
+                      Print &amp; A4 PDF Card Scale
+                    </span>
+                    <span className="font-mono-tabular font-semibold text-[#0044B8]">
+                      {cardPrintScalePct}% ({cardW.toFixed(1)} × {cardH.toFixed(1)} mm)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="75"
+                    max="220"
+                    step="5"
+                    value={Math.min(220, Math.max(75, cardPrintScalePct))}
+                    onChange={(e) => applyCardScalePct(parseInt(e.target.value, 10))}
+                    className="w-full accent-[#0044B8]"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[100, 125, 150, 175].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => applyCardScalePct(pct)}
+                        className={`px-2 py-1 text-[11px] font-mono-tabular font-medium rounded border cursor-pointer ${
+                          Math.abs(cardPrintScalePct - pct) <= 2
+                            ? 'border-[#0044B8] bg-[#0044B8] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={fitMaxCardSizeOnA4}
+                      className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border border-[#0044B8]/30 bg-[#0044B8]/10 text-[#0044B8] hover:bg-[#0044B8]/15 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      Fit Max on A4
+                    </button>
+                  </div>
+                </div>
+
+                {/* Width / Height / Gap Inputs */}
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-xs text-slate-600 mb-1">Width (mm)</label>
+                    <label className="block text-xs text-slate-600 mb-1">
+                      Width (mm)
+                    </label>
                     <input
                       type="number"
-                      step="0.01"
-                      min="40"
-                      max="120"
+                      step="0.5"
+                      min="30"
+                      max="180"
                       value={templateDraft.cardWidthMm}
-                      onChange={(e) =>
-                        setTemplateDraft({
-                          ...templateDraft,
-                          cardWidthMm: parseFloat(e.target.value) || 53.98,
-                        })
-                      }
+                      onChange={(e) => {
+                        const parsed = parseFloat(e.target.value);
+                        if (Number.isFinite(parsed)) {
+                          updateCardWidthMm(parsed);
+                        }
+                      }}
                       className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-200 rounded-lg"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-600 mb-1">Height (mm)</label>
+                    <label className="block text-xs text-slate-600 mb-1">
+                      Height (mm)
+                    </label>
                     <input
                       type="number"
-                      step="0.01"
-                      min="60"
-                      max="160"
+                      step="0.5"
+                      min="40"
+                      max="260"
                       value={templateDraft.cardHeightMm}
-                      onChange={(e) =>
-                        setTemplateDraft({
-                          ...templateDraft,
-                          cardHeightMm: parseFloat(e.target.value) || 85.6,
-                        })
-                      }
+                      onChange={(e) => {
+                        const parsed = parseFloat(e.target.value);
+                        if (Number.isFinite(parsed)) {
+                          updateCardHeightMm(parsed);
+                        }
+                      }}
                       className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-200 rounded-lg"
                     />
                   </div>
@@ -982,6 +1167,37 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-200 rounded-lg"
                     />
+                  </div>
+                </div>
+                {lockAspectRatio && (
+                  <p className="text-[11px] text-slate-500">
+                    Ratio locked (1 : {currentAspectRatio.toFixed(3)}) — adjusting width automatically scales height proportionally.
+                  </p>
+                )}
+
+                {/* PNG Image Export Size (Width x Height px) */}
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-800">
+                      PNG Export Image Size
+                    </span>
+                    <span className="font-mono-tabular text-slate-700">
+                      {pngExportWidthPx} × {pngExportHeightPx} px ({pngScaleMultiplier}×)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="2"
+                    max="10"
+                    step="1"
+                    value={pngScaleMultiplier}
+                    onChange={(e) => setPngScaleMultiplier(parseInt(e.target.value, 10))}
+                    className="w-full accent-[#0044B8]"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono-tabular">
+                    <span>680 px (2×)</span>
+                    <span>1700 px (5×)</span>
+                    <span>3400 px (10×)</span>
                   </div>
                 </div>
 
@@ -1466,25 +1682,50 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-1 border border-slate-200 rounded-lg bg-white px-1.5 py-1">
+            <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg bg-white px-2 py-1">
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.08).toFixed(2))))}
+                onClick={() => setZoom((z) => clampZoom(z - 0.1))}
                 aria-label="Zoom out"
+                title="Zoom Out"
                 className="p-1 text-slate-600 hover:text-slate-900 rounded cursor-pointer"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
-              <span className="text-xs font-mono-tabular text-slate-700 w-11 text-center">
-                {Math.round(zoom * 100)}%
-              </span>
+              <input
+                type="range"
+                min="0.25"
+                max="2.5"
+                step="0.05"
+                value={zoom}
+                onChange={(e) => setZoom(clampZoom(parseFloat(e.target.value)))}
+                aria-label="Preview Zoom Level"
+                className="w-20 sm:w-24 accent-[#0044B8] cursor-pointer"
+              />
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(1.35, Number((z + 0.08).toFixed(2))))}
+                onClick={() => setZoom(1)}
+                title="Reset Zoom to 100%"
+                className="text-xs font-mono-tabular text-slate-700 hover:text-[#0044B8] w-10 text-center cursor-pointer"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => clampZoom(z + 0.1))}
                 aria-label="Zoom in"
+                title="Zoom In"
                 className="p-1 text-slate-600 hover:text-slate-900 rounded cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleFitViewportZoom}
+                title="Fit Preview to Window"
+                className="px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+              >
+                Fit
               </button>
             </div>
           </div>
@@ -1532,53 +1773,140 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
           </div>
         </div>
 
-        {/* Live Interactive Stage */}
-        <div className="flex-1 overflow-auto flex flex-col items-center justify-center p-6 lg:p-8">
-          {previewMode === 'a4' ? (
-            <A4PrintPreview
-              student={activeStudent}
-              template={templateDraft}
-              zoom={zoom}
-            />
-          ) : (
-            <div
-              style={{
-                transform: `scale(${zoom})`,
-                transformOrigin: 'center center',
-              }}
-              className="flex flex-col xl:flex-row items-center justify-center gap-8 transition-transform duration-150 ease-out"
-            >
-              {(previewMode === 'both' || previewMode === 'front') && (
-                <div className="flex flex-col items-center gap-2.5">
-                  <div className="rounded-[18px] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.24)] ring-1 ring-slate-900/5">
-                    <StudentIdCard
-                      student={activeStudent}
-                      template={templateDraft}
-                      side="front"
-                    />
-                  </div>
-                  <span className="text-xs font-medium text-slate-500">
-                    Front Side · {cardW.toFixed(2)} × {cardH.toFixed(2)} mm
-                  </span>
-                </div>
-              )}
+        {/* Quick Print Card Scale Bar when in A4 Print Preview */}
+        {previewMode === 'a4' && (
+          <div className="bg-slate-50/95 border-b border-slate-200 px-5 py-2 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-semibold text-slate-700">
+                Print Card Scale:
+              </span>
+              <input
+                type="range"
+                min="75"
+                max="220"
+                step="5"
+                value={Math.min(220, Math.max(75, cardPrintScalePct))}
+                onChange={(e) => applyCardScalePct(parseInt(e.target.value, 10))}
+                aria-label="Print Card Scale Percentage"
+                className="w-28 accent-[#0044B8] cursor-pointer"
+              />
+              <span className="text-xs font-mono-tabular font-semibold text-[#0044B8] w-11">
+                {cardPrintScalePct}%
+              </span>
 
-              {(previewMode === 'both' || previewMode === 'back') && (
-                <div className="flex flex-col items-center gap-2.5">
-                  <div className="rounded-[18px] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.24)] ring-1 ring-slate-900/5">
-                    <StudentIdCard
-                      student={activeStudent}
-                      template={templateDraft}
-                      side="back"
-                    />
-                  </div>
-                  <span className="text-xs font-medium text-slate-500">
-                    Back Side · {cardW.toFixed(2)} × {cardH.toFixed(2)} mm
-                  </span>
-                </div>
+              <div className="flex items-center gap-1">
+                <span className="text-xs text-slate-500">W:</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="30"
+                  max="180"
+                  value={cardW}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (Number.isFinite(parsed)) updateCardWidthMm(parsed);
+                  }}
+                  aria-label="Card Width in Millimeters"
+                  className="w-16 px-2 py-1 text-xs font-mono-tabular bg-white border border-slate-200 rounded-md"
+                />
+                <span className="text-xs text-slate-500 font-mono-tabular">
+                  × {cardH.toFixed(1)} mm
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[100, 130, 160].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => applyCardScalePct(pct)}
+                  className={`px-2 py-1 text-[11px] font-mono-tabular font-medium rounded-md border cursor-pointer ${
+                    Math.abs(cardPrintScalePct - pct) <= 2
+                      ? 'border-[#0044B8] bg-[#0044B8] text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {pct}%
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={fitMaxCardSizeOnA4}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#0044B8]/30 bg-[#0044B8]/10 text-[#0044B8] hover:bg-[#0044B8]/15 cursor-pointer"
+              >
+                <Maximize2 className="w-3 h-3" />
+                Fit Max on A4
+              </button>
+              {hasUnsavedSizeChange && (
+                <button
+                  type="button"
+                  onClick={() => onSaveTemplate(templateDraft)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-900 text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <Check className="w-3 h-3" />
+                  Save Size
+                </button>
               )}
             </div>
-          )}
+          </div>
+        )}
+
+        {/* Live Interactive Stage */}
+        <div
+          ref={stageContainerRef}
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              setZoom((z) => clampZoom(z + (e.deltaY < 0 ? 0.08 : -0.08)));
+            }
+          }}
+          className="flex-1 overflow-auto flex p-6 lg:p-8"
+        >
+          <div className="m-auto">
+            {previewMode === 'a4' ? (
+              <A4PrintPreview
+                student={activeStudent}
+                template={templateDraft}
+                zoom={zoom}
+              />
+            ) : (
+              <div
+                style={{ zoom }}
+                className="flex flex-col xl:flex-row items-center justify-center gap-8"
+              >
+                {(previewMode === 'both' || previewMode === 'front') && (
+                  <div className="flex flex-col items-center gap-2.5">
+                    <div className="rounded-[18px] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.24)] ring-1 ring-slate-900/5">
+                      <StudentIdCard
+                        student={activeStudent}
+                        template={templateDraft}
+                        side="front"
+                      />
+                    </div>
+                    <span className="text-xs font-medium text-slate-500">
+                      Front Side · {cardW.toFixed(2)} × {cardH.toFixed(2)} mm
+                    </span>
+                  </div>
+                )}
+
+                {(previewMode === 'both' || previewMode === 'back') && (
+                  <div className="flex flex-col items-center gap-2.5">
+                    <div className="rounded-[18px] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.24)] ring-1 ring-slate-900/5">
+                      <StudentIdCard
+                        student={activeStudent}
+                        template={templateDraft}
+                        side="back"
+                      />
+                    </div>
+                    <span className="text-xs font-medium text-slate-500">
+                      Back Side · {cardW.toFixed(2)} × {cardH.toFixed(2)} mm
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
@@ -1635,7 +1963,7 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
               height: `${cardH}mm`,
               position: 'relative',
               overflow: 'hidden',
-              borderRadius: '3.18mm',
+              borderRadius: `${printCornerRadiusMm}mm`,
               border: templateDraft.showCutBorderOnA4
                 ? '0.2mm solid #CBD5E1'
                 : 'none',
@@ -1665,7 +1993,7 @@ export const IdCardStudio: React.FC<IdCardStudioProps> = ({
               height: `${cardH}mm`,
               position: 'relative',
               overflow: 'hidden',
-              borderRadius: '3.18mm',
+              borderRadius: `${printCornerRadiusMm}mm`,
               border: templateDraft.showCutBorderOnA4
                 ? '0.2mm solid #CBD5E1'
                 : 'none',

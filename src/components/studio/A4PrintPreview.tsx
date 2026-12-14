@@ -38,13 +38,15 @@ export const A4PrintPreview: React.FC<A4PrintPreviewProps> = ({
   const baseCardWidth = 340;
   const cardScale = cardWidthPx / baseCardWidth;
 
+  const radiusMm = 3.18 * (cardW / 53.98);
   const totalPairW = arrangement === 'stacked' ? cardW : cardW * 2 + gapMm;
   const totalPairH = arrangement === 'stacked' ? cardH * 2 + gapMm : cardH;
   const marginXMm = Number(((pageW - totalPairW) / 2).toFixed(2));
   const marginYMm = Number(((pageH - totalPairH) / 2).toFixed(2));
+  const overflowsPage = marginXMm < 2 || marginYMm < 2;
 
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="flex flex-col items-center gap-3.5">
       <div
         style={{
           width: `${Math.round(pageWidthPx * zoom)}px`,
@@ -60,7 +62,7 @@ export const A4PrintPreview: React.FC<A4PrintPreviewProps> = ({
             transformOrigin: 'center center',
             backgroundColor: '#FFFFFF',
           }}
-          className="shrink-0 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/10 flex items-center justify-center"
+          className="shrink-0 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/10 flex items-center justify-center overflow-hidden"
         >
           {/* Centered Card Pair */}
           <div
@@ -79,7 +81,7 @@ export const A4PrintPreview: React.FC<A4PrintPreviewProps> = ({
                 height: `${cardHeightPx}px`,
                 position: 'relative',
                 overflow: 'hidden',
-                borderRadius: `${3.18 * pxPerMm}px`,
+                borderRadius: `${radiusMm * pxPerMm}px`,
                 border: template.showCutBorderOnA4
                   ? '1px solid #CBD5E1'
                   : '1px solid transparent',
@@ -109,7 +111,7 @@ export const A4PrintPreview: React.FC<A4PrintPreviewProps> = ({
                 height: `${cardHeightPx}px`,
                 position: 'relative',
                 overflow: 'hidden',
-                borderRadius: `${3.18 * pxPerMm}px`,
+                borderRadius: `${radiusMm * pxPerMm}px`,
                 border: template.showCutBorderOnA4
                   ? '1px solid #CBD5E1'
                   : '1px solid transparent',
@@ -141,16 +143,15 @@ export const A4PrintPreview: React.FC<A4PrintPreviewProps> = ({
           A4 {orientation === 'portrait' ? 'Portrait' : 'Landscape'} ({pageW} × {pageH} mm)
         </span>
         <span aria-hidden="true">·</span>
-        <span>1 Page</span>
-        <span aria-hidden="true">·</span>
         <span>
           Card {cardW.toFixed(2)} × {cardH.toFixed(2)} mm
         </span>
         <span aria-hidden="true">·</span>
         <span>Gap {gapMm} mm</span>
         <span aria-hidden="true">·</span>
-        <span>
+        <span className={overflowsPage ? 'text-amber-700 font-semibold' : ''}>
           Margins H {marginXMm} mm / V {marginYMm} mm
+          {overflowsPage ? ' (Exceeds A4)' : ''}
         </span>
       </div>
     </div>

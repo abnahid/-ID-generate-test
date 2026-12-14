@@ -159,11 +159,13 @@ export function triggerDownload(dataUrlOrBlob: string | Blob, filename: string):
 export async function downloadSidePng(
   node: HTMLElement | null,
   studentId: string,
-  side: 'front' | 'back'
+  side: 'front' | 'back',
+  pixelRatio = 5
 ): Promise<void> {
   if (!node) return;
   const safeId = (studentId || 'student').replace(/[^a-zA-Z0-9_-]/g, '_');
-  const png = await captureCardPng(node, 5);
+  const safeRatio = Math.min(10, Math.max(2, pixelRatio));
+  const png = await captureCardPng(node, safeRatio);
   triggerDownload(png, `${safeId}_${side}.png`);
 }
 
@@ -210,22 +212,24 @@ function drawA4CardPairOnDoc(
 
   // Subtle hairline cut outline around each card
   if (template.showCutBorderOnA4) {
+    const radiusMm = Number((3.18 * (cardW / 53.98)).toFixed(2));
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.2);
-    doc.roundedRect(frontX, frontY, cardW, cardH, 3.18, 3.18, 'S');
-    doc.roundedRect(backX, backY, cardW, cardH, 3.18, 3.18, 'S');
+    doc.roundedRect(frontX, frontY, cardW, cardH, radiusMm, radiusMm, 'S');
+    doc.roundedRect(backX, backY, cardW, cardH, radiusMm, radiusMm, 'S');
   }
 }
 
 /**
  * Generates an exact single-page A4 PDF (Portrait 210x297mm by default, or Landscape 297x210mm)
- * with Front and Back cards centered together at exact physical CR80 dimensions.
+ * with Front and Back cards centered together at configured physical dimensions.
  */
 export async function downloadA4CardPdf(
   frontNode: HTMLElement | null,
   backNode: HTMLElement | null,
   studentId: string,
-  template: TemplateConfig
+  template: TemplateConfig,
+  pixelRatio = 5
 ): Promise<{
   pageCount: number;
   widthMm: number;
@@ -239,10 +243,11 @@ export async function downloadA4CardPdf(
   const orientation = template.a4Orientation || 'portrait';
   const { widthMm, heightMm } = getA4DimensionsMm(orientation);
   const safeId = (studentId || 'student').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeRatio = Math.min(10, Math.max(2, pixelRatio));
 
   const [frontPng, backPng] = await Promise.all([
-    captureCardPng(frontNode, 5),
-    captureCardPng(backNode, 5),
+    captureCardPng(frontNode, safeRatio),
+    captureCardPng(backNode, safeRatio),
   ]);
 
   const doc = new jsPDF({
